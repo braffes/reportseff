@@ -98,6 +98,15 @@ class BaseInquirer(ABC):
         """
 
     @abstractmethod
+    def set_duplicates(self, *, duplicates: bool) -> None:
+        """Set whether to query every record of requeued jobs.
+
+        Args:
+            duplicates: if true, query duplicated records as in
+                sacct --duplicates
+        """
+
+    @abstractmethod
     def all_users(self) -> None:
         """Ignore provided jobs, query for all users."""
 
@@ -178,6 +187,7 @@ class SacctInquirer(BaseInquirer):
         self.partition: str | None = None
         self.cluster: str | None = None
         self.extra_args: str | None = None
+        self.duplicates: bool = False
 
     def get_valid_formats(self) -> list[str]:
         """Get the valid formatting options supported by the inquirer.
@@ -232,6 +242,8 @@ class SacctInquirer(BaseInquirer):
             args += [f"--cluster={self.cluster}"]
         if self.until:
             args += [f"--endtime={self.until}"]
+        if self.duplicates:
+            args += ["--duplicates"]
         if self.extra_args:
             args += shlex.split(self.extra_args)
         return args
@@ -344,6 +356,14 @@ class SacctInquirer(BaseInquirer):
             extra_args: list of arguments
         """
         self.extra_args = extra_args
+
+    def set_duplicates(self, *, duplicates: bool) -> None:
+        """Set whether to query every record of requeued jobs.
+
+        Args:
+            duplicates: if true, add --duplicates to the sacct query
+        """
+        self.duplicates = duplicates
 
     def all_users(self) -> None:
         """Query for all users if `since` is set."""

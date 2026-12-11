@@ -1199,6 +1199,67 @@ def test_extra_args(mocker: MockerFixture) -> None:
 
 
 @pytest.mark.usefixtures("_mock_inquirer")
+def test_duplicates_option(mocker: MockerFixture, console_jobs: dict[str, str]) -> None:
+    """--duplicates forwards the flag to the sacct query."""
+    mocker.patch("reportseff.console.which", return_value=True)
+    runner = CliRunner()
+    sub_result = mocker.MagicMock()
+    sub_result.returncode = 0
+    sub_result.stdout = console_jobs["24418435"]
+    mock_sub = mocker.patch(
+        "reportseff.db_inquirer.subprocess.run", return_value=sub_result
+    )
+
+    result = runner.invoke(console.main, ["--no-color", "--duplicates", "24418435"])
+
+    assert result.exit_code == 0
+    assert "--duplicates" in mock_sub.call_args[1]["args"]
+
+
+@pytest.mark.usefixtures("_mock_inquirer")
+def test_duplicates_option_default_absent(
+    mocker: MockerFixture, console_jobs: dict[str, str]
+) -> None:
+    """Without --duplicates the flag is not sent to sacct."""
+    mocker.patch("reportseff.console.which", return_value=True)
+    runner = CliRunner()
+    sub_result = mocker.MagicMock()
+    sub_result.returncode = 0
+    sub_result.stdout = console_jobs["24418435"]
+    mock_sub = mocker.patch(
+        "reportseff.db_inquirer.subprocess.run", return_value=sub_result
+    )
+
+    result = runner.invoke(console.main, ["--no-color", "24418435"])
+
+    assert result.exit_code == 0
+    assert "--duplicates" not in mock_sub.call_args[1]["args"]
+
+
+@pytest.mark.usefixtures("_mock_inquirer")
+def test_duplicates_option_on_summarize(
+    mocker: MockerFixture, console_jobs: dict[str, str]
+) -> None:
+    """--duplicates is also available on the summarize command."""
+    mocker.patch("reportseff.console.which", return_value=True)
+    runner = CliRunner()
+    sub_result = mocker.MagicMock()
+    sub_result.returncode = 0
+    sub_result.stdout = console_jobs["24418435"]
+    mock_sub = mocker.patch(
+        "reportseff.db_inquirer.subprocess.run", return_value=sub_result
+    )
+
+    result = runner.invoke(
+        console.cli,
+        ["summarize", "--no-color", "--duplicates", "24418435"],
+    )
+
+    assert result.exit_code == 0
+    assert "--duplicates" in mock_sub.call_args[1]["args"]
+
+
+@pytest.mark.usefixtures("_mock_inquirer")
 def test_filter_by_array_size(mocker: MockerFixture) -> None:
     """Include energy reporting with the `energy` format code."""
     mocker.patch("reportseff.console.which", return_value=True)

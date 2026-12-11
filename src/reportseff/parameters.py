@@ -33,6 +33,7 @@ class BaseQueryParameters:
     partition: str = ""
     cluster: str = ""
     extra_args: str = ""
+    duplicates: bool = False
     array_min_size: int = 0  # Minimum size for job arrays to be reported
 
     def __post_init__(self) -> None:

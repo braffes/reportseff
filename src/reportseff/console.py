@@ -161,6 +161,15 @@ def shared_query_options(func: Any) -> Any:
             help="Extra arguments to forward to sacct",
         ),
         click.option(
+            "--duplicates",
+            "-D",
+            is_flag=True,
+            default=False,
+            help="Query every record of requeued jobs, as in sacct "
+            "--duplicates.  Each requeue cycle is listed with its own row "
+            "instead of only the last record.",
+        ),
+        click.option(
             "-s",
             "--state",
             default="",
@@ -367,6 +376,7 @@ def fetch_job_collection(
     inquirer.set_cluster(args.cluster)
 
     inquirer.set_extra_args(args.extra_args)
+    inquirer.set_duplicates(duplicates=args.duplicates)
 
     add_jobs = False
 

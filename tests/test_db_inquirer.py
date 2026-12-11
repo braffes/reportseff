@@ -834,6 +834,17 @@ def test_extra_args_setting(sacct: SacctInquirer) -> None:
     ]
 
 
+def test_duplicates_setting(sacct: SacctInquirer) -> None:
+    """Setting duplicates adds the flag to the sacct query."""
+    sacct.set_duplicates(duplicates=True)
+    assert sacct.set_sacct_args(["123"]) == ["--jobs=123", "--duplicates"]
+
+
+def test_duplicates_setting_default_absent(sacct: SacctInquirer) -> None:
+    """The flag is not added to the query by default."""
+    assert sacct.set_sacct_args(["123"]) == ["--jobs=123"]
+
+
 def test_sacct_get_db_output_issue_30(
     sacct: SacctInquirer,
     mocker: MockerFixture,
