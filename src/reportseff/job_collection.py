@@ -41,6 +41,11 @@ class JobCollection:
         self.renderer: OutputRenderer | None = None
         self.dir_name: Path | None = None
         self.partition_timelimits: dict[str, str] = {}
+        # number of --duplicates occurrences seen per duplicated job id
+        self.duplicate_counts: dict[str, int] = {}
+        # most recent collection key per duplicated job id, so the steps
+        # that follow a repeated main record update that occurrence
+        self.duplicate_keys: dict[str, str] = {}
 
     def get_columns(self) -> list[str]:
         """The list of columns requested from inquirer.
@@ -217,18 +222,19 @@ class JobCollection:
                 job_groups[base_job] = []
             job_groups[base_job].append(job)
 
-        # Filter out array jobs that don't meet the minimum size
-        jobs_to_keep = {}
-        for job_list in job_groups.values():
-            # Single job (not an array) - always keep
-            if len(job_list) == 1 and "_" not in job_list[0].jobid:
-                jobs_to_keep[job_list[0].jobid] = job_list[0]
-            # Array job - keep only if it meets minimum size
-            elif len(job_list) >= min_size:
-                for job in job_list:
-                    jobs_to_keep[job.jobid] = job
-
-        self.jobs = jobs_to_keep
+        # Filter out groups that don't qualify; non-array jobs are always
+        # included regardless of the threshold, and duplicated
+        # --duplicates occurrences are kept together with their group
+        keep_base = {
+            base_job
+            for base_job, job_list in job_groups.items()
+            if "_" not in job_list[0].jobid or len(job_list) >= min_size
+        }
+        self.jobs = {
+            key: job
+            for key, job in self.jobs.items()
+            if job.state and job.job in keep_base
+        }
 
     def process_entry(self, entry: dict[str, str], *, add_job: bool = False) -> None:
         """Update the jobs collection with information from the provided entry.
@@ -253,6 +259,20 @@ class JobCollection:
                 self.add_job(old_job.job, job_id, old_job.filename)
             else:
                 return
+            key = job_id
+        elif "." not in entry["JobID"] and self.jobs[job_id].state is not None:
+            # sacct --duplicates repeats the main record once per requeue
+            # cycle under the same JobID: keep every occurrence as its
+            # own job instead of merging them into a single entry
+            old_job = self.jobs[job_id]
+            self.duplicate_counts[job_id] = self.duplicate_counts.get(job_id, 0) + 1
+            key = f"{job_id}#{self.duplicate_counts[job_id]}"
+            self.jobs[key] = Job(old_job.job, job_id, old_job.filename)
+            # the steps of this cycle follow its main record
+            self.duplicate_keys[job_id] = key
+        else:
+            # a step updates the most recent occurrence of its main record
+            key = self.duplicate_keys.get(job_id, job_id)
 
         # handle partition limit for timelimit
         if (
@@ -263,7 +283,7 @@ class JobCollection:
         ):
             entry["Timelimit"] = self.partition_timelimits[entry["Partition"]]
 
-        self.jobs[job_id].update(entry)
+        self.jobs[key].update(entry)
 
     def get_sorted_jobs(self, *, sorting: str = "jobid") -> list[Job]:
         """Sort the jobs.

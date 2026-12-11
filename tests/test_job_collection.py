@@ -659,3 +659,71 @@ def test_filter_by_array_size(jobs: JobCollection) -> None:
 
     jobs.filter_by_array_size(3)
     assert jobs.get_jobs() == ["1", "3"]
+
+
+def test_process_entry_duplicated_main_records(jobs: JobCollection) -> None:
+    """Repeated main records from sacct --duplicates are kept separately.
+
+    sacct --duplicates reports the main record once per requeue cycle
+    under the same JobID; each occurrence must remain its own job
+    instead of being merged into a single entry.
+    """
+    jobs.set_jobs(("235929",))
+    process_entries(
+        jobs,
+        [
+            "235929|235929|REQUEUED|1|01:04:42|01:04:49|02:00:00|5000Mc||1|",
+            "235929|235929|COMPLETED|1|24:12.966|00:24:20|02:00:00|5000Mc||1|",
+        ],
+    )
+
+    entries = jobs.get_sorted_jobs()
+    assert [entry.jobid for entry in entries] == ["235929", "235929"]
+    assert [entry.state for entry in entries] == ["REQUEUED", "COMPLETED"]
+
+
+def test_process_entry_duplicated_steps_route_to_latest(
+    jobs: JobCollection,
+) -> None:
+    """Steps after a duplicated main record update that occurrence.
+
+    Each requeue cycle from --duplicates groups its step records after
+    its main record; a step must update the occurrence of the main
+    record it follows, not the first one seen.
+    """
+    jobs.set_jobs(("235929",))
+    process_entries(
+        jobs,
+        [
+            "235929|235929|REQUEUED|1|01:04:42|01:04:49|02:00:00|5000Mc||1|",
+            "235929.batch|235929.batch|FAILED|1|00:00.106|01:04:49||5000Mc|3960K|1|1",
+            "235929|235929|REQUEUED|1|01:14:16|01:14:33|02:00:00|5000Mc||1|",
+            "235929.batch|235929.batch|FAILED|1|00:00.089|01:14:33||5000Mc|4140K|1|1",
+        ],
+    )
+
+    entries = jobs.get_sorted_jobs()
+    assert len(entries) == 2
+    assert entries[0].other_entries["MaxRSS"] == "3960K"
+    assert entries[1].other_entries["MaxRSS"] == "4140K"
+
+
+def test_filter_by_array_size_keeps_duplicated_jobs(jobs: JobCollection) -> None:
+    """Duplicated occurrences of a non-array job are all kept.
+
+    Non-array jobs are always included regardless of --array-min-size;
+    their duplicated --duplicates occurrences are kept as well, one
+    entry per requeue cycle.
+    """
+    jobs.jobs = {
+        "235929": Job("235929", "235929", None),
+        "235929#1": Job("235929", "235929", None),
+        "235929#2": Job("235929", "235929", None),
+    }
+    for job in jobs.jobs.values():
+        job.state = "COMPLETED"
+
+    jobs.filter_by_array_size(2)
+
+    assert jobs.get_jobs() == ["235929"]
+    assert len(jobs.jobs) == 3

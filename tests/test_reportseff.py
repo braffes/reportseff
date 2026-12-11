@@ -836,6 +836,41 @@ def test_array_job_requeued_after_master(
 
 
 @pytest.mark.usefixtures("_mock_inquirer")
+def test_duplicated_jobs_are_listed(
+    mocker: MockerFixture, console_jobs: dict[str, str]
+) -> None:
+    """Every repeated main record is listed with sacct --duplicates.
+
+    sacct --duplicates reports one record per requeue cycle for
+    requeued jobs, repeating the same JobID.  Every cycle must be
+    shown, mirroring the sacct output, instead of a single row mixing
+    values of the first and last occurrences.
+    """
+    mocker.patch("reportseff.console.which", return_value=True)
+    runner = CliRunner()
+    sub_result = mocker.MagicMock()
+    sub_result.returncode = 0
+    sub_result.stdout = console_jobs["235929"]
+    mocker.patch("reportseff.db_inquirer.subprocess.run", return_value=sub_result)
+    result = runner.invoke(
+        console.main,
+        ["--no-color", "--extra-args=-D", "235929"],
+    )
+
+    assert result.exit_code == 0
+    # remove header
+    output = [line.split() for line in result.output.split("\n")[1:-1]]
+    assert [row[0] for row in output] == ["235929"] * 5
+    assert [row[1] for row in output] == [
+        "REQUEUED",
+        "REQUEUED",
+        "REQUEUED",
+        "REQUEUED",
+        "COMPLETED",
+    ]
+
+
+@pytest.mark.usefixtures("_mock_inquirer")
 @pytest.mark.parametrize(
     ("min_size", "expected_rows"),
     [(4, 4), (5, 0)],
