@@ -871,6 +871,35 @@ def test_duplicated_jobs_are_listed(
 
 
 @pytest.mark.usefixtures("_mock_inquirer")
+def test_duplicated_jobs_respect_state_filter(
+    mocker: MockerFixture, console_jobs: dict[str, str]
+) -> None:
+    """The state filter applies to each duplicated record individually.
+
+    With --duplicates every requeue cycle is its own record: filtering
+    on a state must select cycles by their own state, not select all
+    cycles as soon as one of them matches.
+    """
+    mocker.patch("reportseff.console.which", return_value=True)
+    runner = CliRunner()
+    sub_result = mocker.MagicMock()
+    sub_result.returncode = 0
+    sub_result.stdout = console_jobs["235929"]
+    mocker.patch("reportseff.db_inquirer.subprocess.run", return_value=sub_result)
+    result = runner.invoke(
+        console.main,
+        ["--no-color", "-D", "-s", "COMPLETED", "235929"],
+    )
+
+    assert result.exit_code == 0
+    # remove header
+    output = [line.split() for line in result.output.split("\n")[1:-1]]
+    # only the completed cycle is listed, with its own values
+    assert [row[1] for row in output] == ["COMPLETED"]
+    assert output[0][2] == "00:24:20"
+
+
+@pytest.mark.usefixtures("_mock_inquirer")
 @pytest.mark.parametrize(
     ("min_size", "expected_rows"),
     [(4, 4), (5, 0)],

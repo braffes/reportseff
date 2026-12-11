@@ -304,24 +304,25 @@ class SacctInquirer(BaseInquirer):
 
         # Sometimes the main job has a different state than the sub jobs
         # e.g. timeouts have a state of canceled for the batch jobs.
-        # When state filtering is active, need to filter main ids, then retain
-        # only the jobs with matching job ids
+        # When state filtering is active, filter each main record on its
+        # own state and retain the step records that follow a retained
+        # main record.  With --duplicates, repeated main records are
+        # filtered independently, each keeping only its own steps.
         if self.state or self.not_state:
-            main_jobs = [r for r in result if "." not in r["JobID"]]
-            if self.state:
-                # split to get first word in entries like "CANCELLED BY X"
-                main_jobs = [
-                    r for r in main_jobs if r["State"].split()[0] in self.state
-                ]
-
-            if self.not_state:
-                # split to get first word in entries like "CANCELLED BY X"
-                main_jobs = [
-                    r for r in main_jobs if r["State"].split()[0] not in self.not_state
-                ]
-
-            main_job_ids = {r["JobID"] for r in main_jobs}
-            result = [r for r in result if r["JobID"].split(".")[0] in main_job_ids]
+            filtered = []
+            keep_steps = False
+            for entry in result:
+                if "." not in entry["JobID"]:
+                    # split to get first word in entries like "CANCELLED BY X"
+                    state = entry["State"].split()[0]
+                    keep_steps = (not self.state or state in self.state) and (
+                        not self.not_state or state not in self.not_state
+                    )
+                    if keep_steps:
+                        filtered.append(entry)
+                elif keep_steps:
+                    filtered.append(entry)
+            result = filtered
 
         return result
 
