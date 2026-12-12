@@ -900,6 +900,80 @@ def test_duplicated_jobs_respect_state_filter(
 
 
 @pytest.mark.usefixtures("_mock_inquirer")
+def test_summarize_duplicated_jobs_count_elements_once(
+    mocker: MockerFixture, console_jobs: dict[str, str]
+) -> None:
+    """The summarize command counts each requeued element once.
+
+    With --duplicates every requeue cycle is its own record, but the
+    summary must report the real number of tasks: the last record of
+    each job determines its state, and the dropped cycles are reported
+    as a requeue count instead of inflating the totals.
+    """
+    mocker.patch("reportseff.console.which", return_value=True)
+    runner = CliRunner()
+    sub_result = mocker.MagicMock()
+    sub_result.returncode = 0
+    sub_result.stdout = console_jobs["235929"]
+    mocker.patch("reportseff.db_inquirer.subprocess.run", return_value=sub_result)
+    result = runner.invoke(
+        console.cli,
+        ["summarize", "--no-color", "--duplicates", "235929"],
+    )
+
+    assert result.exit_code == 0
+    # one element, its final state is COMPLETED, 4 dropped cycles
+    assert "1/1 completed (100%)" in result.output
+    assert "requeues 4" in result.output
+    assert "REQUEUED" not in result.output
+
+
+@pytest.mark.usefixtures("_mock_inquirer")
+def test_summarize_duplicated_array_counts_elements_once(
+    mocker: MockerFixture,
+) -> None:
+    """Summarize with --duplicates keeps the array's real element count.
+
+    An array of three finished elements plus two pending ones, where
+    one element was requeued once, must summarize as the same element
+    count as without --duplicates -- requeue cycles must not inflate
+    the total task count.
+    """
+    # jobid, jobid_raw, state, elapsed, total_cpu, maxrss, timelimit
+    rows = [
+        ("100_1", "101", "COMPLETED", "00:10:00", "00:09:00", "", "02:00:00"),
+        ("100_1.batch", "101.batch", "COMPLETED", "00:10:00", "00:09:00", "100M", ""),
+        ("100_2", "102", "COMPLETED", "00:11:00", "00:10:00", "", "02:00:00"),
+        ("100_2.batch", "102.batch", "COMPLETED", "00:11:00", "00:10:00", "110M", ""),
+        ("100_3", "103", "FAILED", "00:12:00", "00:11:00", "", "02:00:00"),
+        ("100_3.batch", "103.batch", "FAILED", "00:12:00", "00:11:00", "120M", ""),
+        ("100_3", "105", "COMPLETED", "00:20:00", "00:18:00", "", "02:00:00"),
+        ("100_3.batch", "105.batch", "COMPLETED", "00:20:00", "00:18:00", "130M", ""),
+        ("100_[4-5%5]", "100", "PENDING", "00:00:00", "00:00:00", "", "02:00:00"),
+    ]
+    sub_result = mocker.MagicMock()
+    sub_result.returncode = 0
+    sub_result.stdout = "".join(
+        f"^|^1^|^{elapsed}^|^{jobid}^|^{raw}^|^{maxrss}^|^1^|^1^|^"
+        f"1000Mn^|^{state}^|^{limit}^|^{cpu}^|^\n"
+        for jobid, raw, state, elapsed, cpu, maxrss, limit in rows
+    )
+    mocker.patch("reportseff.console.which", return_value=True)
+    mocker.patch("reportseff.db_inquirer.subprocess.run", return_value=sub_result)
+    runner = CliRunner()
+    result = runner.invoke(
+        console.cli,
+        ["summarize", "--no-color", "--duplicates", "100"],
+    )
+
+    assert result.exit_code == 0
+    # same element count as without --duplicates, plus the requeue count
+    assert "3/4 completed (75%)" in result.output
+    assert "requeues 1" in result.output
+    assert "FAILED" not in result.output
+
+
+@pytest.mark.usefixtures("_mock_inquirer")
 @pytest.mark.parametrize(
     ("min_size", "expected_rows"),
     [(4, 4), (5, 0)],

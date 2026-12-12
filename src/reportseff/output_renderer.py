@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 import click
 
 from .array_summary import (
+    ArraySummary,
     MetricStat,
     build_array_summary,
     format_duration,
@@ -356,19 +357,14 @@ class OutputRenderer:
                 lines.extend(self._format_summary_block(base, tasks, titles, state))
         return "\n".join(lines)
 
-    def _format_summary_block(
+    def _format_summary_header(
         self,
         base: str,
-        tasks: list[Job],
-        titles: list[str],
+        summary: ArraySummary,
         state: _SummaryRenderState,
-    ) -> list[str]:
-        """Build the colored, human-readable summary lines for one group."""
-        summary = build_array_summary(base, tasks, titles)
+    ) -> str:
+        """Build the colored header line: id, progress, counters, requeues."""
         bullet = "•" if state.use_unicode else "|"
-        lines: list[str] = []
-
-        # header: id/name, completion progress, state counters
         pct = (
             round(summary.completed_tasks / summary.total_tasks * 100)
             if summary.total_tasks
@@ -385,7 +381,24 @@ class OutputRenderer:
         )
         if counters:
             header += f"  {bullet}  {counters}"
-        lines.append(header)
+        if summary.requeues:
+            header += f"  {bullet}  requeues {summary.requeues}"
+        return header
+
+    def _format_summary_block(
+        self,
+        base: str,
+        tasks: list[Job],
+        titles: list[str],
+        state: _SummaryRenderState,
+    ) -> list[str]:
+        """Build the colored, human-readable summary lines for one group."""
+        summary = build_array_summary(base, tasks, titles)
+        bullet = "•" if state.use_unicode else "|"
+        lines: list[str] = []
+
+        # header: id/name, completion progress, state counters, requeues
+        lines.append(self._format_summary_header(base, summary, state))
 
         # per-metric min/mean/max, as an aligned table
         lines.extend(self._format_metrics_table(summary.metrics))

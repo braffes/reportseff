@@ -94,6 +94,9 @@ class ArraySummary:
     base_id: str
     total_tasks: int
     completed_tasks: int
+    #: Requeue cycles dropped from the task list (sacct --duplicates
+    #: reports one record per cycle; each element counts once).
+    requeues: int = 0
     state_counts: dict[str, int] = field(default_factory=dict)
     metrics: list[MetricStat] = field(default_factory=list)
     total_task_seconds: int = 0
@@ -213,6 +216,28 @@ def _elapsed_seconds(job: Job) -> int | None:
         return None
 
 
+def _final_records(tasks: list[Job]) -> tuple[list[Job], int]:
+    """Collapse requeue cycles, keeping each job's last record.
+
+    ``sacct --duplicates`` reports one record per requeue cycle,
+    repeating the job's id.  Cycles arrive oldest-first and jobs keep
+    collection order, so the last record for a jobid is the element's
+    final state -- the same record sacct reports without
+    ``--duplicates``.
+
+    Args:
+        tasks: the array tasks, possibly containing requeue cycles
+
+    Returns:
+        The tasks with each jobid kept once, and the number of dropped
+        requeue cycles.
+    """
+    final: dict[str, Job] = {}
+    for job in tasks:
+        final[job.jobid] = job
+    return list(final.values()), len(tasks) - len(final)
+
+
 def build_array_summary(
     base_id: str,
     tasks: list[Job],
@@ -228,11 +253,19 @@ def build_array_summary(
     Returns:
         An :class:`ArraySummary` with numeric statistics and compacted metadata.
         Efficiency-style metrics are computed over completed tasks only.
+
+        Requeue cycles from ``sacct --duplicates`` repeat a job's id;
+        each element counts once, keeping its last record (the one sacct
+        reports without ``--duplicates``).  Dropped cycles are reported
+        through ``requeues`` instead of inflating the task counts.
     """
+    tasks, requeues = _final_records(tasks)
+
     summary = ArraySummary(
         base_id=base_id,
         total_tasks=len(tasks),
         completed_tasks=sum(1 for job in tasks if job.state == "COMPLETED"),
+        requeues=requeues,
     )
 
     # state counters

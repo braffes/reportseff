@@ -192,6 +192,39 @@ def test_build_summary_counts_and_completed() -> None:
     assert result.state_counts == {"COMPLETED": 2, "FAILED": 1, "RUNNING": 1}
 
 
+def test_build_summary_collapses_requeued_elements() -> None:
+    """Requeued cycles count once, keeping the final record's state."""
+    tasks = [
+        _make_job("100_1", "COMPLETED", elapsed="00:10:00", total_cpu="00:09:00"),
+        _make_job("100_3", "FAILED", elapsed="00:12:00", total_cpu="00:11:00"),
+        _make_job("100_3", "COMPLETED", elapsed="00:20:00", total_cpu="00:18:00"),
+    ]
+    result = summ.build_array_summary("100", tasks, ["State", "TimeEff"])
+    assert result.total_tasks == 2
+    assert result.completed_tasks == 2
+    assert result.state_counts == {"COMPLETED": 2}
+    assert result.requeues == 1
+    # metrics come from the retained (final) record, not the dropped cycle
+    metrics = {m.title: m for m in result.metrics}
+    # TimeEff: 100_1 50%; 100_3 final 100% (dropped cycle would give 60%)
+    assert metrics["TimeEff"].minimum == 50.0
+    assert metrics["TimeEff"].maximum == 100.0
+
+
+def test_build_summary_collapses_requeues_uses_last_record() -> None:
+    """The last record of a jobid wins, even when not completed."""
+    tasks = [
+        _make_job("100_1", "COMPLETED", elapsed="00:10:00", total_cpu="00:09:00"),
+        _make_job("100_3", "COMPLETED", elapsed="00:20:00", total_cpu="00:18:00"),
+        _make_job("100_3", "REQUEUED", elapsed="00:25:00", total_cpu="00:00:00"),
+    ]
+    result = summ.build_array_summary("100", tasks, ["State"])
+    assert result.total_tasks == 2
+    assert result.completed_tasks == 1
+    assert result.state_counts == {"COMPLETED": 1, "REQUEUED": 1}
+    assert result.requeues == 1
+
+
 def test_build_summary_metrics_completed_only() -> None:
     """Numeric metrics are aggregated over completed tasks only."""
     tasks = [
